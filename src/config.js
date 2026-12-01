@@ -30,6 +30,10 @@ export function loadConfig({ env = process.env, cwd = process.cwd() } = {}) {
   return {
     whatsapp: {
       groupName: env.WHATSAPP_GROUP_NAME || "MufasAI 🦁 - Grupo Império",
+      partnerGroupName: env.WHATSAPP_PARTNER_GROUP_NAME || "NOW X IMPÉRIO 🚀",
+      luckGroupName: env.WHATSAPP_LUCK_GROUP_NAME || "Luck x Império 🚀",
+      // Grupo de homologacao. Quando aprovado, altere somente esta variavel no .env.
+      debtGroupName: env.WHATSAPP_DEBT_GROUP_NAME || "Tropa do Firewall 🖥️ 🛜",
       sessionDirectory: env.WHATSAPP_SESSION_DIR ? path.resolve(cwd, env.WHATSAPP_SESSION_DIR) : path.join(localDirectory, "baileys-session"),
     },
     promobank: {

@@ -24,6 +24,17 @@ test("identifica consulta SIAPE pelas variacoes do comando", () => {
   assert.deepEqual(parseIncomingText("/siape 52998224725"), { type: "siape", cpf: "52998224725" });
 });
 
+test("identifica consulta INSS pelo sufixo inss", () => {
+  assert.deepEqual(parseIncomingText("529.982.247-25 inss"), {
+    type: "inss",
+    cpf: "529.982.247-25",
+  });
+  assert.deepEqual(parseIncomingText("INSS CPF: 529 982 247 25"), {
+    type: "inss",
+    cpf: "CPF: 529 982 247 25",
+  });
+});
+
 test("aceita comandos direcionados ao username do bot", () => {
   assert.deepEqual(parseIncomingText("/status@promobank_bot abcd1234"), {
     type: "status",

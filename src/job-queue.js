@@ -37,13 +37,13 @@ export class InMemoryJobQueue {
     this.#retention = retention;
   }
 
-  enqueue({ requesterId, chatId, cpf, sourceMessage, requestType = "inss" }) {
+  enqueue({ requesterId, chatId, cpf, sourceMessage, requestType = "inss", deliveryMode = "private" }) {
     if (this.#stopped) {
       throw new Error("A fila esta encerrada.");
     }
 
     const requesterKey = String(requesterId);
-    const deduplicationKey = `${requesterKey}:${requestType}:${cpf}`;
+    const deduplicationKey = `${chatId}:${requesterKey}:${requestType}:${cpf}`;
     const existingProtocol = this.#deduplication.get(deduplicationKey);
     if (existingProtocol) {
       const existing = this.#jobs.get(existingProtocol);
@@ -63,6 +63,7 @@ export class InMemoryJobQueue {
       chatId: String(chatId),
       cpf,
       requestType,
+      deliveryMode,
       sourceMessage,
       cpfMasked: maskCpf(cpf),
       deduplicationKey,

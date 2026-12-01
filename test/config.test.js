@@ -14,6 +14,9 @@ test("carrega configuracao do WhatsApp e mantem sessoes fora do projeto", () => 
   });
 
   assert.equal(config.whatsapp.groupName, "MufasAI 🦁 - Grupo Império");
+  assert.equal(config.whatsapp.partnerGroupName, "NOW X IMPÉRIO 🚀");
+  assert.equal(config.whatsapp.luckGroupName, "Luck x Império 🚀");
+  assert.equal(config.whatsapp.debtGroupName, "Tropa do Firewall 🖥️ 🛜");
   assert.equal(config.whatsapp.sessionDirectory, path.join("C:\\LocalAppData", "PromobankWhatsAppBot", "baileys-session"));
   assert.equal(config.promobank.profileDirectory, path.join("C:\\LocalAppData", "PromobankWhatsAppBot", "chrome-profile"));
   assert.equal(config.promobank.downloadDirectory, path.join("C:\\LocalAppData", "PromobankWhatsAppBot", "pdf-cache"));

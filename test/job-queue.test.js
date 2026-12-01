@@ -72,3 +72,22 @@ test("permite tipos diferentes de consulta para o mesmo CPF", async () => {
   release();
   await queue.waitForIdle();
 });
+
+test("nao mistura solicitacoes iguais feitas em grupos diferentes", async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const queue = new InMemoryJobQueue({
+    logger: silentLogger,
+    handler: async () => gate,
+  });
+
+  const first = queue.enqueue({ requesterId: "usuario", chatId: "grupo-antigo", cpf: "52998224725" });
+  const second = queue.enqueue({ requesterId: "usuario", chatId: "grupo-parceiros", cpf: "52998224725" });
+
+  assert.equal(first.duplicate, false);
+  assert.equal(second.duplicate, false);
+  release();
+  await queue.waitForIdle();
+});

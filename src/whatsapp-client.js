@@ -2,7 +2,9 @@ import qrcode from "qrcode-terminal";
 import pino from "pino";
 import fs from "node:fs/promises";
 import makeWASocket, {
+  Browsers,
   DisconnectReason,
+  fetchLatestWaWebVersion,
   jidNormalizedUser,
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
@@ -50,7 +52,10 @@ export function resolvePrivateRecipientJid({ key, socketUserId, participantPhone
 export class WhatsAppClient {
   #socket;
   #groupName;
-  #groupId;
+  #partnerGroupName;
+  #luckGroupName;
+  #debtGroupName;
+  #groupsById = new Map();
   #sessionDirectory;
   #logger;
   #handler;
@@ -65,6 +70,9 @@ export class WhatsAppClient {
 
   constructor({ config, logger }) {
     this.#groupName = config.groupName;
+    this.#partnerGroupName = config.partnerGroupName;
+    this.#luckGroupName = config.luckGroupName;
+    this.#debtGroupName = config.debtGroupName;
     this.#sessionDirectory = config.sessionDirectory;
     this.#logger = logger;
   }
@@ -76,10 +84,18 @@ export class WhatsAppClient {
 
   async #connect(waitUntilReady = false) {
     const { state, saveCreds } = await useMultiFileAuthState(this.#sessionDirectory);
+    let version;
+    try {
+      ({ version } = await fetchLatestWaWebVersion());
+      this.#logger.info("Usando a versao atual do WhatsApp Web.", { version: version.join(".") });
+    } catch (error) {
+      this.#logger.warn("Nao foi possivel obter a versao atual do WhatsApp Web; usando a versao padrao.", { error });
+    }
     const socket = makeWASocket({
       auth: state,
+      ...(version ? { version } : {}),
       logger: pino({ level: "silent" }),
-      browser: ["Promobank", "Chrome", "1.0.0"],
+      browser: Browsers.macOS("Chrome"),
       markOnlineOnConnect: false,
       syncFullHistory: false,
     });
@@ -104,9 +120,9 @@ export class WhatsAppClient {
       this.#logger.info("Evento de mensagem recebido do WhatsApp.", {
         type,
         count: messages.length,
-        groupReady: Boolean(this.#groupId),
+        groupReady: this.#groupsById.size > 0,
       });
-      if (!this.#groupId || !["notify", "append"].includes(type)) return;
+      if (this.#groupsById.size === 0 || !["notify", "append"].includes(type)) return;
       for (const message of messages) void this.#handleMessage(message);
     });
     socket.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
@@ -118,18 +134,33 @@ export class WhatsAppClient {
       if (connection === "open") {
         try {
           const groups = await socket.groupFetchAllParticipating();
-          const matches = Object.values(groups).filter((group) => group.subject?.trim() === this.#groupName);
-          if (matches.length !== 1) {
-            throw new Error(
-              matches.length === 0
-                ? `O grupo ${this.#groupName} nao foi encontrado.`
-                : `Ha mais de um grupo chamado ${this.#groupName}. Renomeie o grupo de teste para um nome unico.`,
-            );
+          const configuredGroups = [
+            { name: this.#groupName, deliveryMode: "private", required: true },
+            { name: this.#partnerGroupName, deliveryMode: "group", required: false },
+            { name: this.#luckGroupName, deliveryMode: "group", required: false },
+            { name: this.#debtGroupName, deliveryMode: "group", purpose: "debt", required: false },
+          ];
+          const resolvedGroups = new Map();
+          for (const configuredGroup of configuredGroups) {
+            const matches = Object.values(groups).filter((group) => group.subject?.trim() === configuredGroup.name);
+            if (matches.length !== 1) {
+              const error = new Error(
+                matches.length === 0
+                  ? `O grupo ${configuredGroup.name} nao foi encontrado.`
+                  : `Ha mais de um grupo chamado ${configuredGroup.name}. Renomeie o grupo de teste para um nome unico.`,
+              );
+              if (!configuredGroup.required) {
+                this.#logger.warn("Grupo adicional indisponivel; o grupo principal continuara ativo.", { error });
+                continue;
+              }
+              throw error;
+            }
+            resolvedGroups.set(matches[0].id, configuredGroup);
+            this.#indexParticipants(matches[0].participants);
           }
-          this.#groupId = matches[0].id;
-          this.#indexParticipants(matches[0].participants);
+          this.#groupsById = resolvedGroups;
           this.#logger.info("WhatsApp pronto e grupo confirmado.", {
-            group: this.#groupName,
+            groups: [...resolvedGroups.values()].map((group) => group.name),
             participantsWithPrivateJid: this.#participantPhoneJids.size,
           });
           settleReady();
@@ -165,7 +196,8 @@ export class WhatsAppClient {
     const messageTimestamp = messageTimestampSeconds(message);
     if (messageTimestamp && messageTimestamp < this.#startedAtSeconds - 10) return;
 
-    if (message.key.remoteJid !== this.#groupId) {
+    const group = this.#groupsById.get(message.key.remoteJid);
+    if (!group) {
       this.#logger.info("Mensagem ignorada por nao pertencer ao grupo configurado.", {
         messageId,
         fromGroup: Boolean(message.key.remoteJid?.endsWith("@g.us")),
@@ -185,7 +217,7 @@ export class WhatsAppClient {
         participantPhoneJids: this.#participantPhoneJids,
       });
     }
-    if (!author) {
+    if (!author && group.deliveryMode === "private") {
       this.#logger.warn("Mensagem do grupo sem telefone privado identificavel.", {
         messageId,
         hasParticipantPn: Boolean(message.key.participantPn),
@@ -205,11 +237,15 @@ export class WhatsAppClient {
         message: {
           id: messageId,
           body,
-          author: jidNormalizedUser(author),
-          from: this.#groupId,
+          author: author ? jidNormalizedUser(author) : undefined,
+          senderId: author || message.key.participant || message.key.remoteJid,
+          from: message.key.remoteJid,
           fromMe: Boolean(message.key.fromMe),
+          rawMessage: message,
         },
-        groupId: this.#groupId,
+        groupId: message.key.remoteJid,
+        deliveryMode: group.deliveryMode,
+        groupPurpose: group.purpose,
       });
     } catch (error) {
       this.#logger.error("Falha ao tratar mensagem do WhatsApp.", {
@@ -255,6 +291,31 @@ export class WhatsAppClient {
     return this.sendPrivatePdf(message, bytes, { filename, caption });
   }
 
+  async sendGroupText(message, text) {
+    const result = await this.#socket.sendMessage(message.from, { text }, { quoted: message.rawMessage });
+    this.#logger.info("Mensagem enviada no grupo pelo WhatsApp.", {
+      sourceMessageId: message?.id,
+      sentMessageId: result?.key?.id,
+    });
+    return { result, delivery: Promise.resolve() };
+  }
+
+  async sendGroupPdfFile(message, filePath, { filename, caption }) {
+    const bytes = await fs.readFile(filePath);
+    const result = await this.#socket.sendMessage(message.from, {
+      document: bytes,
+      mimetype: "application/pdf",
+      fileName: filename || "extrato-inss.pdf",
+      caption,
+    }, { quoted: message.rawMessage });
+    this.#logger.info("PDF enviado no grupo pelo WhatsApp.", {
+      sourceMessageId: message?.id,
+      sentMessageId: result?.key?.id,
+      bytes: bytes.byteLength,
+    });
+    return { result, delivery: Promise.resolve() };
+  }
+
   async stop() {
     this.#stopping = true;
     this.#socket?.end(new Error("Encerramento solicitado."));
@@ -276,10 +337,10 @@ export class WhatsAppClient {
   }
 
   async #refreshParticipants() {
-    if (!this.#socket || !this.#groupId) return;
+    if (!this.#socket || this.#groupsById.size === 0) return;
     if (!this.#participantRefreshPromise) {
       const socket = this.#socket;
-      this.#participantRefreshPromise = socket.groupMetadata(this.#groupId)
+      this.#participantRefreshPromise = socket.groupMetadata([...this.#groupsById.keys()][0])
         .then((metadata) => {
           if (socket === this.#socket) this.#indexParticipants(metadata.participants);
         })

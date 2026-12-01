@@ -1,6 +1,6 @@
 # Promobank x WhatsApp
 
-Aplicativo local para receber CPFs no grupo **MufasAI 🦁 - Grupo Império**, consultar o módulo INSS no Promobank e entregar o PDF no WhatsApp privado de quem fez a solicitação.
+Aplicativo local para receber CPFs no grupo **MufasAI 🦁 - Grupo Império**, consultar o módulo INSS no Promobank e entregar o PDF no WhatsApp privado de quem fez a solicitação. Os grupos de parceiros **NOW X IMPÉRIO 🚀** e **Luck x Império 🚀** usam a mesma conexão, mas recebem as respostas no próprio grupo, citando a mensagem de origem.
 
 ## Funcionamento
 
@@ -15,6 +15,8 @@ Aplicativo local para receber CPFs no grupo **MufasAI 🦁 - Grupo Império**, c
 9. Quando o CPF é acompanhado de uma palavra de contatos, o aplicativo consulta **+ CONTATOS** e envia todos os telefones encontrados no privado, um por linha.
 
 Mensagens de outros grupos, conversas privadas e textos que não correspondam aos formatos de CPF aceitos são ignorados.
+
+Nos grupos **NOW X IMPÉRIO 🚀** e **Luck x Império 🚀**, são aceitos `CPF inss`, `CPF siape` e os comandos de números já existentes. Não há confirmação de fila ou de início de consulta: os PDFs e o resultado de números são enviados diretamente como resposta à solicitação no grupo.
 
 ## Requisitos
 
